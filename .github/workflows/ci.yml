@@ -1,0 +1,40 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Run backend tests
+        working-directory: backend
+        run: python -m pytest -q
+      - name: Build container image
+        run: docker build --file deploy/Dockerfile --tag evac-grid:ci .
+      - name: Check container health and frontend
+        run: |
+          container=$(docker run --detach --publish 127.0.0.1:8080:8080 evac-grid:ci)
+          trap 'docker logs "$container"; docker rm -f "$container"' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 2 \
+            http://127.0.0.1:8080/health --output /tmp/evac-health.json
+          python -c 'import json; data = json.load(open("/tmp/evac-health.json")); assert data["status"] == "ok" and data["service"] == "evac-grid", data'
+          curl --fail --silent --show-error http://127.0.0.1:8080/ --output /tmp/evac-index.html
+          grep -qi 'EVAC-GRID' /tmp/evac-index.html
