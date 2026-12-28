@@ -33,7 +33,7 @@ jobs:
         run: |
           container=$(docker run --detach --publish 127.0.0.1:8080:8080 evac-grid:ci)
           trap 'docker logs "$container"; docker rm -f "$container"' EXIT
-          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 2 \
+          curl --fail --silent --show-error --retry 15 --retry-all-errors --max-time 5 --retry-delay 2 \
             http://127.0.0.1:8080/health --output /tmp/evac-health.json
           python -c 'import json; data = json.load(open("/tmp/evac-health.json")); assert data["status"] == "ok" and data["service"] == "evac-grid", data'
           curl --fail --silent --show-error http://127.0.0.1:8080/ --output /tmp/evac-index.html
