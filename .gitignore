@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+
+# Secrets & GCP Credentials (绝不入库)
+.env
+.env.*
+!.env.example
+*.json
+!package.json
+!tsconfig.json
+!backend/app/schemas/*.json
+service-account*.json
+credentials*.json
+
+# OS & Logs
+.DS_Store
+*.log
+
+# Demo video heavy intermediates & uncropped raw phone screenshot (keep final 1080p MP4, SRT & scripts)
+demo-video/sources/*.mp4
+demo-video/sources/clips/
+demo-video/sources/cards/
+demo-video/sources/narration/
+demo-video/sources/narration_cat/
+demo-video/sources/iphone-scan-proof.png
+demo-video/preview/raw_probe/

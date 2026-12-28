@@ -1,0 +1,1175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EVAC-GRID // Real-Time Evacuation Multi-Agent Command Deck</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <style>
+    :root {
+      --bg: #0a0b0d;
+      --panel: rgba(13, 15, 18, 0.92);
+      --panel-solid: #0d0f12;
+      --border: #252930;
+      --border-strong: #3d434d;
+      --ink: #f2f4f7;
+      --muted: #8b93a1;
+      --danger: #ff3b30;
+      --danger-dim: rgba(255, 59, 48, 0.16);
+      --accent: #e5f936;
+      --accent-dim: rgba(229, 249, 54, 0.14);
+      --ok: #34d399;
+      --ghost: #737b88;
+      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+
+    /* 全屏地图画布 */
+    #map { position: fixed; inset: 46px 0 74px 0; background: #0c0e11; }
+    .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { opacity: 0.45; }
+
+    /* 顶栏精密遥测条 */
+    .topbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 46px; z-index: 30;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 0 16px; background: var(--panel-solid); border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 12px; letter-spacing: 0.1em; }
+    .brand-mark { width: 9px; height: 9px; background: var(--accent); display: inline-block; }
+    .brand strong { font-size: 13px; letter-spacing: 0.14em; }
+    .brand .sep { color: var(--border-strong); }
+    .brand .sub { color: var(--muted); font-size: 11px; }
+    .sim-pill {
+      font-size: 9.5px; letter-spacing: 0.08em; padding: 2px 6px;
+      border: 1px solid var(--accent); color: var(--accent); background: var(--accent-dim);
+      white-space: nowrap;
+    }
+
+    .telemetry-strip { display: flex; align-items: center; gap: 18px; font-size: 11px; }
+    .metric { display: flex; align-items: baseline; gap: 6px; }
+    .metric .k { color: var(--muted); letter-spacing: 0.08em; font-size: 10px; }
+    .metric .v { font-weight: 700; font-size: 13px; color: var(--ink); }
+    .metric .v.good { color: var(--accent); }
+    .metric .v.bad { color: var(--danger); }
+
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .status-pill {
+      font-size: 10px; letter-spacing: 0.1em; padding: 4px 8px;
+      border: 1px solid var(--border-strong); color: var(--muted); text-transform: uppercase;
+    }
+    .status-pill.alert { border-color: var(--danger); color: var(--danger); background: var(--danger-dim); }
+    .status-pill.approved { border-color: var(--ok); color: var(--ok); background: rgba(52, 211, 153, 0.12); }
+
+    .lang-btn {
+      background: transparent; color: var(--ink); border: 1px solid var(--border-strong);
+      font-family: var(--mono); font-size: 11px; padding: 4px 9px; cursor: pointer;
+      letter-spacing: 0.08em; transition: background 0.15s;
+    }
+    .lang-btn:hover { background: #1c2026; }
+
+    /* 左侧战术控制与博弈面板 */
+    .left-dock {
+      position: fixed; top: 58px; left: 14px; bottom: 86px; width: 356px; z-index: 20;
+      background: var(--panel); border: 1px solid var(--border);
+      backdrop-filter: blur(10px); display: flex; flex-direction: column; overflow: hidden;
+    }
+    .dock-scroll { overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+    .section { border: 1px solid var(--border); padding: 10px; background: rgba(10, 11, 13, 0.65); }
+    .sec-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; color: var(--muted);
+      text-transform: uppercase; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border);
+    }
+    .sec-head .tag { color: var(--ink); }
+
+    .ctrl-row { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
+    .ctrl-row label { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.06em; display: flex; justify-content: space-between; }
+    select, input[type="range"] { width: 100%; }
+    select {
+      background: #14171c; color: var(--ink); border: 1px solid var(--border-strong);
+      padding: 6px 8px; font-family: var(--mono); font-size: 11px; outline: none;
+    }
+    input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+
+    .btn-primary {
+      width: 100%; padding: 9px 10px; border: 1px solid var(--danger); background: var(--danger);
+      color: #fff; font-family: var(--mono); font-size: 11px; font-weight: 700;
+      letter-spacing: 0.09em; text-transform: uppercase; cursor: pointer; transition: opacity 0.15s;
+    }
+    .btn-primary:hover { opacity: 0.9; }
+    .photo-upload-row {
+      margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border-strong);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .upload-label {
+      display: block; text-align: center; padding: 7px 8px; border: 1px dashed var(--border-strong);
+      background: #13161b; color: var(--ink); font-family: var(--mono); font-size: 10.5px;
+      letter-spacing: 0.06em; cursor: pointer; transition: border-color 0.15s;
+    }
+    .upload-label:hover { border-color: var(--accent); color: var(--accent); }
+    .vision-banner {
+      font-family: var(--mono); font-size: 10px; line-height: 1.4; padding: 6px 8px;
+      background: #12151a; border-left: 2px solid var(--accent); color: #d5dae2;
+    }
+    .vision-meta { color: var(--accent); display: block; margin-bottom: 2px; letter-spacing: 0.06em; }
+    .btn-approve {
+      width: 100%; padding: 8px 10px; border: 1px solid var(--accent); background: var(--accent);
+      color: #0a0b0d; font-family: var(--mono); font-size: 11px; font-weight: 700;
+      letter-spacing: 0.09em; text-transform: uppercase; cursor: pointer; margin-top: 8px;
+    }
+    .btn-approve:hover { filter: brightness(0.95); }
+
+    /* Agent 冲突论证卡 */
+    .debate-box { display: flex; flex-direction: column; gap: 7px; margin-bottom: 9px; }
+    .agent-msg { border-left: 2px solid var(--border-strong); padding: 6px 8px; background: #12151a; font-size: 11.5px; line-height: 1.45; color: #d5dae2; }
+    .agent-msg.triage { border-left-color: var(--danger); }
+    .agent-msg.route { border-left-color: var(--accent); }
+    .agent-msg .who { font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; margin-bottom: 3px; display: block; color: var(--muted); }
+    .agent-msg.triage .who { color: #ff7b72; }
+    .agent-msg.route .who { color: var(--accent); }
+
+    /* Plan A / B 选择卡 */
+    .plan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .plan-card {
+      border: 1px solid var(--border-strong); padding: 8px; cursor: pointer;
+      background: #111419; transition: border-color 0.15s, background 0.15s;
+    }
+    .plan-card.selected { border-color: var(--accent); background: var(--accent-dim); }
+    .plan-card.disabled { opacity: 0.48; cursor: not-allowed; border-color: var(--danger); background: rgba(255, 59, 48, 0.08); }
+    .plan-card .p-reason { font-size: 9.5px; color: #ff8b84; margin-top: 4px; line-height: 1.3; }
+    .btn-approve:disabled, .qr-toggle-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .err-banner {
+      font-family: var(--mono); font-size: 10.5px; line-height: 1.4; padding: 7px 8px;
+      background: var(--danger-dim); border: 1px solid var(--danger); color: #ffb4ae;
+    }
+    .plan-card .p-title { font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; margin-bottom: 5px; display: flex; justify-content: space-between; }
+    .plan-card .p-stat { font-family: var(--mono); font-size: 11px; display: flex; justify-content: space-between; margin-top: 2px; color: var(--muted); }
+    .plan-card .p-stat strong { color: var(--ink); }
+    .rec-badge { font-size: 9px; padding: 1px 4px; background: var(--accent); color: #000; }
+
+    /* 避难所容量条 */
+    .shelter-row { margin-bottom: 7px; }
+    .shelter-row:last-child { margin-bottom: 0; }
+    .sh-top { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10.5px; margin-bottom: 3px; }
+    .sh-bar { height: 5px; background: #1e2229; overflow: hidden; }
+    .sh-fill { height: 100%; background: var(--ok); transition: width 0.35s ease; }
+    .sh-fill.warn { background: var(--accent); }
+    .sh-fill.over { background: var(--danger); }
+
+    /* BigQuery GIS SQL Trace 面板 */
+    .gis-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; font-family: var(--mono); font-size: 10px; }
+    .gis-row { display: flex; justify-content: space-between; gap: 6px; padding: 3px 0; border-bottom: 1px dashed var(--border); color: #cfd5df; }
+    .gis-row:last-child { border-bottom: none; }
+    .gis-dist { color: var(--accent); white-space: nowrap; }
+    details.sql-details summary { font-family: var(--mono); font-size: 10px; color: var(--muted); cursor: pointer; letter-spacing: 0.06em; }
+    details.sql-details pre {
+      margin-top: 6px; padding: 6px; background: #090a0c; border: 1px solid var(--border);
+      font-family: var(--mono); font-size: 9.5px; color: #a7f3d0; overflow-x: auto; line-height: 1.35;
+    }
+
+    /* 右下角 3G 弱网市民手机终端 */
+    .citizen-dock {
+      position: fixed; right: 14px; bottom: 86px; width: 320px; z-index: 20;
+      background: var(--panel-solid); border: 1px solid var(--border-strong);
+      display: flex; flex-direction: column; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+    }
+    .citizen-hdr {
+      padding: 8px 10px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; font-family: var(--mono); font-size: 10px;
+    }
+    .payload-badge { background: var(--accent); color: #000; padding: 2px 6px; font-weight: 700; letter-spacing: 0.06em; }
+    .zone-tabs { display: flex; border-bottom: 1px solid var(--border); }
+    .zone-tab {
+      flex: 1; padding: 6px 4px; background: transparent; border: none; border-right: 1px solid var(--border);
+      color: var(--muted); font-family: var(--mono); font-size: 10px; cursor: pointer; text-align: center;
+    }
+    .zone-tab:last-child { border-right: none; }
+    .zone-tab.active { background: #1a1e25; color: var(--ink); font-weight: 700; }
+    .citizen-frame-wrap { height: 340px; background: #fff; position: relative; }
+    .citizen-frame-wrap iframe { width: 100%; height: 100%; border: none; display: block; }
+    .citizen-ft {
+      padding: 6px 10px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;
+      font-family: var(--mono); font-size: 10px; color: var(--muted);
+    }
+    .citizen-ft a { color: var(--accent); text-decoration: none; }
+    .citizen-ft a:hover { text-decoration: underline; }
+    .qr-toggle-btn {
+      background: transparent; color: var(--ink); border: 1px solid var(--border-strong);
+      font-family: var(--mono); font-size: 9.5px; padding: 2px 6px; cursor: pointer; letter-spacing: 0.06em;
+    }
+    .qr-toggle-btn:hover, .qr-toggle-btn.active { border-color: var(--accent); color: var(--accent); }
+    .qr-overlay {
+      position: absolute; inset: 0; background: #fff; color: #000;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      padding: 16px; text-align: center; font-family: var(--mono); font-size: 11px;
+    }
+    .qr-overlay img { width: 176px; height: 176px; border: 2px solid #000; display: block; }
+
+    /* 时间轴双色进度对比条 */
+    .tl-progress { height: 4px; background: #1e2229; margin-top: 4px; overflow: hidden; }
+    .tl-progress-fill { height: 100%; transition: width 0.25s ease; }
+    .tl-box.ghost .tl-progress-fill { background: var(--danger); }
+    .tl-box.active .tl-progress-fill { background: var(--ok); }
+
+    /* 1366x768 与窄窗侧栏可达性保护 */
+    @media (max-width: 1400px), (max-height: 820px) {
+      .left-dock { width: 326px; }
+      .citizen-dock { width: 294px; }
+      .citizen-frame-wrap { height: 280px; }
+      .telemetry-strip { gap: 12px; }
+    }
+    @media (max-width: 960px) {
+      .telemetry-strip, .brand .sep, .brand .sub { display: none; }
+      .topbar { padding: 0 10px; gap: 8px; }
+    }
+
+    /* 地图图例悬浮标 */
+    .legend {
+      position: fixed; top: 58px; right: 14px; z-index: 15;
+      background: var(--panel); border: 1px solid var(--border); padding: 8px 10px;
+      font-family: var(--mono); font-size: 10px; display: flex; flex-direction: column; gap: 5px;
+    }
+    .leg-item { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+    .leg-line { width: 18px; height: 0; border-top: 2px solid var(--accent); }
+    .leg-line.ghost { border-top: 2px dashed var(--ghost); }
+    .leg-line.fire { border-top: 2px solid var(--danger); }
+
+    /* 底部 T+0 -> T+120m 反事实时间轴 */
+    .timeline-bar {
+      position: fixed; left: 0; right: 0; bottom: 0; height: 74px; z-index: 30;
+      background: var(--panel-solid); border-top: 1px solid var(--border);
+      padding: 10px 18px; display: grid; grid-template-columns: 165px 1fr 310px; align-items: center; gap: 18px;
+      font-family: var(--mono);
+    }
+    .tl-controls { display: flex; align-items: center; gap: 10px; }
+    .play-btn {
+      padding: 7px 12px; border: 1px solid var(--border-strong); background: #161920; color: var(--ink);
+      font-family: var(--mono); font-size: 11px; cursor: pointer; letter-spacing: 0.08em;
+    }
+    .play-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .tl-clock { font-size: 16px; font-weight: 700; color: var(--accent); min-width: 64px; }
+
+    .tl-slider-wrap { display: flex; flex-direction: column; gap: 5px; }
+    .tl-ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
+
+    .tl-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 10.5px; }
+    .tl-box { border: 1px solid var(--border); padding: 6px 8px; background: #12151a; }
+    .tl-box .lbl { color: var(--muted); font-size: 9.5px; letter-spacing: 0.06em; }
+    .tl-box .num { font-size: 12px; font-weight: 700; margin-top: 2px; }
+    .tl-box.ghost .num { color: #ff7b72; }
+    .tl-box.active .num { color: var(--ok); }
+
+    /* 隐藏元素 */
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <!-- 顶栏精密遥测条 -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <strong>EVAC-GRID</strong>
+      <span class="sim-pill" data-i18n="simPill">SIMULATION DEMO · NOT REAL EMERGENCY ORDERS</span>
+      <span class="sep">//</span>
+      <span class="sub" data-i18n="scenarioTitle">SANTA BARBARA COASTAL WILDFIRE CORRIDOR</span>
+    </div>
+
+    <div class="telemetry-strip">
+      <div class="metric">
+        <span class="k" data-i18n="mAvoided">AVOIDED EXPOSURE</span>
+        <span class="v good" id="m-avoided">--</span>
+      </div>
+      <div class="metric">
+        <span class="k" data-i18n="mSaved">CLEARANCE SAVED</span>
+        <span class="v good" id="m-saved">--</span>
+      </div>
+      <div class="metric">
+        <span class="k" data-i18n="mCrit">CRITICAL EXPOSED</span>
+        <span class="v" id="m-crit">0</span>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <span class="status-pill" id="status-pill" data-i18n="statusStandby">STANDBY</span>
+      <button class="lang-btn" id="lang-toggle">中文</button>
+    </div>
+  </header>
+
+  <!-- 全屏 MapLibre 暗色地图 -->
+  <div id="map"></div>
+
+  <!-- 右上角精密图例 -->
+  <aside class="legend">
+    <div class="leg-item"><span class="leg-line"></span><span data-i18n="legActive">Active ADK Reroute</span></div>
+    <div class="leg-item"><span class="leg-line ghost"></span><span data-i18n="legGhost">Unadjusted Ghost Route</span></div>
+    <div class="leg-item"><span class="leg-line fire"></span><span data-i18n="legFire">Wildfire Perimeter &amp; Blockage</span></div>
+  </aside>
+
+  <!-- 左侧战术控制与双 Agent 博弈面板 -->
+  <aside class="left-dock">
+    <div class="dock-scroll">
+      <!-- 01 突发路障注入 -->
+      <section class="section">
+        <div class="sec-head">
+          <span data-i18n="sec01">01 // INCIDENT INJECTION</span>
+          <span class="tag">HAZARD_SCOUT</span>
+        </div>
+        <div class="ctrl-row">
+          <label><span data-i18n="lblBlock">BLOCKED CORRIDOR</span></label>
+          <select id="blocked-edge">
+            <option value="e_192_foothill">CA-192 Foothill Rd (East) — Fallen Trees</option>
+            <option value="e_riviera_192">Alameda Padre Serra -> CA-192</option>
+            <option value="e_state_las_positas">State St -> Las Positas Arterial</option>
+          </select>
+        </div>
+        <div class="ctrl-row">
+          <label>
+            <span data-i18n="lblWind">FIRE SPREAD FACTOR</span>
+            <strong id="fire-speed-val">1.00x</strong>
+          </label>
+          <input id="fire-speed" type="range" min="0.8" max="1.5" step="0.05" value="1.0" />
+        </div>
+        <button class="btn-primary" id="btn-inject" data-i18n="btnInject">INJECT ROADBLOCK &amp; ARBITRATE</button>
+        <div class="err-banner hidden" id="arb-error-banner" style="margin-top:8px;"></div>
+        <div class="photo-upload-row">
+          <label class="upload-label" for="photo-input" data-i18n="btnUploadPhoto">+ UPLOAD CITIZEN FIELD PHOTO (GEMINI VISION)</label>
+          <input id="photo-input" type="file" accept="image/*" class="hidden" />
+          <div class="vision-banner hidden" id="vision-banner">
+            <span class="vision-meta" id="vision-meta"></span>
+            <span id="vision-cause"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 双 Agent 资源死锁博弈与指挥官拍板 -->
+      <section class="section hidden" id="sec-arbitration">
+        <div class="sec-head">
+          <span data-i18n="sec02">02 // ADVERSARIAL ARBITRATION</span>
+          <span class="tag" id="adk-mode-tag">ADK PARALLEL</span>
+        </div>
+        <div class="debate-box">
+          <div class="agent-msg triage">
+            <span class="who">PRIORITY_TRIAGE_AGENT · P0 GUARD</span>
+            <span id="txt-triage"></span>
+          </div>
+          <div class="agent-msg route">
+            <span class="who">ROUTE_OPTIMIZER_AGENT · BIGQUERY GIS</span>
+            <span id="txt-route"></span>
+          </div>
+        </div>
+
+        <div class="plan-grid">
+          <div class="plan-card" id="card-plan-a" data-plan="plan_a">
+            <div class="p-title"><span>PLAN A</span><span class="rec-badge hidden" id="badge-a-rec" data-i18n="recTag">REC</span></div>
+            <div class="p-stat"><span data-i18n="lblClear">Clear</span><strong id="pa-clear">--</strong></div>
+            <div class="p-stat"><span data-i18n="lblExp">Exposed</span><strong id="pa-exp">--</strong></div>
+            <div class="p-stat"><span data-i18n="lblCritShort">P0 Med</span><strong id="pa-crit">0</strong></div>
+            <div class="p-reason hidden" id="pa-reason"></div>
+          </div>
+          <div class="plan-card selected" id="card-plan-b" data-plan="plan_b">
+            <div class="p-title"><span>PLAN B</span><span class="rec-badge hidden" id="badge-b-rec" data-i18n="recTag">REC</span></div>
+            <div class="p-stat"><span data-i18n="lblClear">Clear</span><strong id="pb-clear">--</strong></div>
+            <div class="p-stat"><span data-i18n="lblExp">Exposed</span><strong id="pb-exp">--</strong></div>
+            <div class="p-stat"><span data-i18n="lblCritShort">P0 Med</span><strong id="pb-crit">0</strong></div>
+            <div class="p-reason hidden" id="pb-reason"></div>
+          </div>
+        </div>
+
+        <button class="btn-approve" id="btn-approve" data-i18n="btnApprove">APPROVE PLAN B &amp; DISPATCH CITIZEN CARDS</button>
+      </section>
+
+      <!-- 03 避难所实时余位负载 -->
+      <section class="section">
+        <div class="sec-head">
+          <span data-i18n="sec03">03 // SHELTER CAPACITY LOAD</span>
+          <span class="tag" id="shelter-mode-tag">BASELINE</span>
+        </div>
+        <div id="shelter-bars"></div>
+      </section>
+
+      <!-- 04 BigQuery GIS 空间查询 Trace -->
+      <section class="section">
+        <div class="sec-head">
+          <span data-i18n="sec04">04 // BIGQUERY GIS SPATIAL TRACE</span>
+          <span class="tag" id="gis-mode-tag">OSM SNAPSHOT</span>
+        </div>
+        <div class="gis-list" id="gis-hits"></div>
+        <details class="sql-details">
+          <summary data-i18n="sqlSummary">INSPECT ST_DWITHIN GOOGLESQL</summary>
+          <pre id="gis-sql-pre"></pre>
+        </details>
+      </section>
+    </div>
+  </aside>
+
+  <!-- 右下角同屏联动：3G 弱网 <15KB 离线市民手机卡 -->
+  <aside class="citizen-dock">
+    <div class="citizen-hdr">
+      <span id="citizen-status-hdr" data-i18n="citizenHdrPreview">PREVIEW CARD · NOT ISSUED</span>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="qr-toggle-btn" id="btn-qr-toggle" disabled title="Approve plan first to issue official QR">QR</button>
+        <span class="payload-badge" id="card-bytes-badge">2.7 KB</span>
+      </div>
+    </div>
+    <div class="zone-tabs">
+      <button class="zone-tab active" data-zone="zone_mission_care">P0 CARE</button>
+      <button class="zone-tab" data-zone="zone_montecito_hills">MONTECITO</button>
+      <button class="zone-tab" data-zone="zone_riviera_east">RIVIERA</button>
+    </div>
+    <div class="citizen-frame-wrap">
+      <iframe id="citizen-iframe" title="Offline Low-Bandwidth Citizen Evacuation Card"></iframe>
+      <div class="qr-overlay hidden" id="qr-overlay">
+        <strong data-i18n="qrTitle">SCAN FOR 2.7 KB OFFLINE CARD</strong>
+        <img id="qr-img" alt="Citizen Card QR Code" />
+        <span data-i18n="qrSub">Direct phone preview · zero map tiles</span>
+      </div>
+    </div>
+    <div class="citizen-ft">
+      <span data-i18n="citizenNote">ZERO MAP TILES · PURE INLINE SVG</span>
+      <a id="citizen-open-link" href="/api/citizen-card/preview/zone_mission_care?lang=en" target="_blank" rel="noopener" data-i18n="openStandalone">OPEN ↗</a>
+    </div>
+  </aside>
+
+  <!-- 底部 T+0 -> T+120m 反事实因果时间轴 -->
+  <footer class="timeline-bar">
+    <div class="tl-controls">
+      <button class="play-btn" id="btn-play">▶ PLAY</button>
+      <div class="tl-clock" id="tl-clock">T+00m</div>
+    </div>
+
+    <div class="tl-slider-wrap">
+      <input id="tl-slider" type="range" min="0" max="12" step="1" value="0" />
+      <div class="tl-ticks">
+        <span>T+0m</span><span>T+20m</span><span>T+40m</span><span>T+60m</span><span>T+80m</span><span>T+100m</span><span>T+120m</span>
+      </div>
+    </div>
+
+    <div class="tl-compare">
+      <div class="tl-box ghost">
+        <div class="lbl" data-i18n="tlGhostLbl">GHOST BASELINE (EXPOSED)</div>
+        <div class="num" id="tl-ghost-stat">--</div>
+        <div class="tl-progress"><div class="tl-progress-fill" id="tl-ghost-bar" style="width:0%"></div></div>
+      </div>
+      <div class="tl-box active">
+        <div class="lbl" data-i18n="tlActiveLbl">ACTIVE PLAN (EXPOSED)</div>
+        <div class="num" id="tl-active-stat">--</div>
+        <div class="tl-progress"><div class="tl-progress-fill" id="tl-active-bar" style="width:0%"></div></div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const I18N = {
+      en: {
+        simPill: "SIMULATION DEMO · NOT REAL EMERGENCY ORDERS",
+        scenarioTitle: "SANTA BARBARA COASTAL WILDFIRE CORRIDOR",
+        mAvoided: "AVOIDED EXPOSURE",
+        mSaved: "CLEARANCE SAVED",
+        mCrit: "CRITICAL EXPOSED",
+        statusStandby: "STANDBY",
+        statusDeadlock: "DEADLOCK · AWAITING APPROVAL",
+        statusApproved: "COMMAND APPROVED",
+        legActive: "Active ADK Reroute",
+        legGhost: "Unadjusted Ghost Route",
+        legFire: "Wildfire Perimeter & Blockage",
+        sec01: "01 // INCIDENT INJECTION",
+        lblBlock: "BLOCKED CORRIDOR",
+        lblWind: "FIRE SPREAD FACTOR",
+        btnInject: "INJECT ROADBLOCK & ARBITRATE",
+        btnUploadPhoto: "+ UPLOAD CITIZEN FIELD PHOTO (GEMINI VISION)",
+        sec02: "02 // ADVERSARIAL ARBITRATION",
+        lblClear: "Clear",
+        lblExp: "Exposed",
+        lblCritShort: "P0 Med",
+        recTag: "REC",
+        btnApproveA: "APPROVE PLAN A & DISPATCH CITIZEN CARDS",
+        btnApproveB: "APPROVE PLAN B & DISPATCH CITIZEN CARDS",
+        sec03: "03 // SHELTER CAPACITY LOAD",
+        sec04: "04 // BIGQUERY GIS SPATIAL TRACE",
+        sqlSummary: "INSPECT ST_DWITHIN GOOGLESQL",
+        citizenHdrPreview: "PREVIEW CARD · NOT ISSUED",
+        citizenHdrIssued: "ISSUED CARD · COMMAND APPROVED",
+        citizenNote: "STANDALONE AFTER DOWNLOAD · ZERO TILES",
+        qrTitle: "SCAN ISSUED 2.7 KB CARD",
+        qrSub: "Bound to approved plan · cross-instance valid",
+        openStandalone: "OPEN ↗",
+        tlGhostLbl: "GHOST BASELINE (EXPOSED)",
+        tlActiveLbl: "ACTIVE PLAN (EXPOSED)",
+        toggleBtn: "中文",
+        residentsUnit: "residents",
+        safeUnit: "safe",
+        minUnit: "min",
+        noFeasibleMsg: "No feasible evacuation route under current blockages. Reselect corridor and retry.",
+        infeasibleTag: "INFEASIBLE",
+        btnNoFeasible: "NO FEASIBLE PLAN TO APPROVE",
+      },
+      zh: {
+        simPill: "参赛模拟演示 · 非真实应急疏散指令",
+        scenarioTitle: "加州圣巴巴拉沿海山火疏散走廊",
+        mAvoided: "避免暴露人数",
+        mSaved: "撤离提速",
+        mCrit: "重症暴露",
+        statusStandby: "待命监控",
+        statusDeadlock: "资源死锁 · 等待指挥官拍板",
+        statusApproved: "指令已签发生效",
+        legActive: "ADK 动态改道实线",
+        legGhost: "未重算原预案虚线",
+        legFire: "蔓延火线边界与封锁点",
+        sec01: "01 // 突发路障注入",
+        lblBlock: "受阻主干道",
+        lblWind: "火势蔓延倍率",
+        btnInject: "注入封路并触发双 AGENT 博弈",
+        btnUploadPhoto: "+ 上传市民现场路障照片（GEMINI 多模态识图）",
+        sec02: "02 // 资源死锁冲突博弈",
+        lblClear: "清空",
+        lblExp: "暴露",
+        lblCritShort: "P0 重症",
+        recTag: "推荐",
+        btnApproveA: "拍板 PLAN A 并下发 <15KB 市民卡",
+        btnApproveB: "拍板 PLAN B 并下发 <15KB 市民卡",
+        sec03: "03 // 避难所实时容量负载",
+        sec04: "04 // BIGQUERY GIS 空间查询轨迹",
+        sqlSummary: "查看 ST_DWITHIN GOOGLESQL 原文",
+        citizenHdrPreview: "待批预览卡 · 尚未签发",
+        citizenHdrIssued: "已正式签发卡 · 指挥官核准",
+        citizenNote: "下载后可离线独立呈现 · 零地图瓦片",
+        qrTitle: "扫码打开已签发 2.7 KB 正式卡",
+        qrSub: "绑定核准方案与路径 · 跨实例永久有效",
+        openStandalone: "独立打开 ↗",
+        tlGhostLbl: "未改道原方案（已暴露）",
+        tlActiveLbl: "当前改道方案（已暴露）",
+        toggleBtn: "EN",
+        residentsUnit: "人",
+        safeUnit: "安全",
+        minUnit: "分钟",
+        noFeasibleMsg: "当前封路组合下无可行地面疏散方案，请重新选择封路并重试。",
+        infeasibleTag: "不可行",
+        btnNoFeasible: "无可行方案 · 禁止拍板",
+      },
+    };
+
+    const state = {
+      lang: "en",
+      scenario: null,
+      session: null,
+      issuedCards: null,
+      lastVision: null,
+      selectedPlan: "plan_b",
+      activeZone: "zone_mission_care",
+      timelineIdx: 0,
+      playTimer: null,
+      map: null,
+      mapReady: false,
+    };
+
+    function t(key) {
+      return (I18N[state.lang] && I18N[state.lang][key]) || key;
+    }
+
+    function applyLanguage() {
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.getAttribute("data-i18n");
+        if (I18N[state.lang][key]) el.textContent = I18N[state.lang][key];
+      });
+      document.getElementById("lang-toggle").textContent = t("toggleBtn");
+      updateApproveButtonText();
+      updateStatusPill();
+      renderDebateText();
+      updateMetricsAndTimeline();
+      refreshCitizenCard();
+    }
+
+    function renderVisionBanner(v) {
+      const vBanner = document.getElementById("vision-banner");
+      if (!v) {
+        vBanner.classList.add("hidden");
+        return;
+      }
+      const isZh = state.lang === "zh";
+      vBanner.classList.remove("hidden");
+      const statusLabel =
+        v.status === "hazard_detected"
+          ? `HAZARD DETECTED (${v.model_used})`
+          : v.status === "no_hazard_detected"
+            ? `NO HAZARD (${v.model_used})`
+            : "VISION UNAVAILABLE · SCENARIO UNCHANGED";
+      document.getElementById("vision-meta").textContent =
+        `${statusLabel} · ${v.latency_ms}ms · CONF ${(v.confidence * 100).toFixed(0)}%`;
+      document.getElementById("vision-cause").textContent = isZh ? v.cause_zh : v.cause_en;
+    }
+
+    function renderDebateText() {
+      renderVisionBanner(state.lastVision || (state.session && state.session.vision));
+      if (!state.session || !state.session.debate) return;
+      const d = state.session.debate;
+      const isZh = state.lang === "zh";
+      document.getElementById("txt-triage").textContent = isZh ? d.triage_zh : d.triage_en;
+      document.getElementById("txt-route").textContent = isZh ? d.route_zh : d.route_en;
+      document.getElementById("adk-mode-tag").textContent =
+        d.mode === "vertex_ai_live" ? "ADK · VERTEX LIVE" : "ADK · FALLBACK";
+    }
+
+    function updateApproveButtonText() {
+      const btn = document.getElementById("btn-approve");
+      if (!state.session || !state.session.arbitration.has_feasible_plan || !state.selectedPlan) {
+        btn.disabled = true;
+        btn.textContent = t("btnNoFeasible");
+        return;
+      }
+      const planObj = state.selectedPlan === "plan_a"
+        ? state.session.arbitration.plan_a
+        : state.session.arbitration.plan_b;
+      btn.disabled = !planObj.feasible;
+      btn.textContent = state.selectedPlan === "plan_a" ? t("btnApproveA") : t("btnApproveB");
+    }
+
+    function updateStatusPill() {
+      const pill = document.getElementById("status-pill");
+      pill.className = "status-pill";
+      if (!state.session) {
+        pill.textContent = t("statusStandby");
+      } else if (state.session.status === "no_feasible_plan") {
+        pill.classList.add("alert");
+        pill.textContent = t("infeasibleTag");
+      } else if (state.session.status === "approved") {
+        pill.classList.add("approved");
+        pill.textContent = t("statusApproved");
+      } else {
+        pill.classList.add("alert");
+        pill.textContent = t("statusDeadlock");
+      }
+      const hdr = document.getElementById("citizen-status-hdr");
+      hdr.textContent = state.issuedCards ? t("citizenHdrIssued") : t("citizenHdrPreview");
+    }
+
+    function circlePolygon(centerLng, centerLat, radiusKm, points = 48) {
+      const coords = [];
+      const latRad = (centerLat * Math.PI) / 180;
+      const dLat = radiusKm / 110.574;
+      const dLng = radiusKm / (111.320 * Math.cos(latRad));
+      for (let i = 0; i <= points; i++) {
+        const angle = (i / points) * 2 * Math.PI;
+        coords.push([centerLng + dLng * Math.cos(angle), centerLat + dLat * Math.sin(angle)]);
+      }
+      return { type: "Feature", geometry: { type: "Polygon", coordinates: [coords] }, properties: {} };
+    }
+
+    function initMap() {
+      const map = new maplibregl.Map({
+        container: "map",
+        style: "https://tiles.openfreemap.org/styles/dark",
+        center: [-119.705, 34.430],
+        zoom: 11.4,
+        attributionControl: true,
+      });
+      state.map = map;
+
+      map.on("load", () => {
+        state.mapReady = true;
+        setupMapLayers();
+        renderMapData();
+      });
+    }
+
+    function setupMapLayers() {
+      const map = state.map;
+      const emptyFC = { type: "FeatureCollection", features: [] };
+
+      ["fire-zone", "base-roads", "ghost-routes", "active-routes", "blocked-road", "points"].forEach((id) => {
+        if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: emptyFC });
+      });
+
+      map.addLayer({
+        id: "fire-fill", type: "fill", source: "fire-zone",
+        paint: { "fill-color": "#ff3b30", "fill-opacity": 0.18 },
+      });
+      map.addLayer({
+        id: "fire-outline", type: "line", source: "fire-zone",
+        paint: { "line-color": "#ff3b30", "line-width": 1.8, "line-dasharray": [4, 3] },
+      });
+      map.addLayer({
+        id: "base-roads-line", type: "line", source: "base-roads",
+        paint: { "line-color": "#343a44", "line-width": 2, "line-opacity": 0.7 },
+      });
+      map.addLayer({
+        id: "ghost-routes-line", type: "line", source: "ghost-routes",
+        paint: { "line-color": "#8c94a3", "line-width": 3, "line-dasharray": [3, 3], "line-opacity": 0.85 },
+      });
+      map.addLayer({
+        id: "active-routes-line", type: "line", source: "active-routes",
+        paint: { "line-color": "#e5f936", "line-width": 4.2, "line-opacity": 0.42 },
+      });
+      map.addLayer({
+        id: "active-routes-flow", type: "line", source: "active-routes",
+        paint: { "line-color": "#f8ff8c", "line-width": 3.0, "line-dasharray": [0, 4, 3], "line-opacity": 0.98 },
+      });
+      map.addLayer({
+        id: "blocked-road-line", type: "line", source: "blocked-road",
+        paint: { "line-color": "#ff3b30", "line-width": 6, "line-opacity": 0.95 },
+      });
+
+      // 疏散流线向前流动与火线外圈柔和脉冲动效
+      const dashSteps = [
+        [0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5],
+        [3, 4, 0], [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2],
+        [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5],
+      ];
+      let stepIdx = 0;
+      let lastTick = 0;
+      function animateFlow(ts) {
+        if (ts - lastTick > 75) {
+          lastTick = ts;
+          stepIdx = (stepIdx + 1) % dashSteps.length;
+          if (map.getLayer("active-routes-flow")) {
+            map.setPaintProperty("active-routes-flow", "line-dasharray", dashSteps[stepIdx]);
+          }
+          if (map.getLayer("fire-fill")) {
+            const pulse = 0.16 + 0.06 * Math.sin(ts / 480);
+            map.setPaintProperty("fire-fill", "fill-opacity", pulse);
+          }
+        }
+        requestAnimationFrame(animateFlow);
+      }
+      requestAnimationFrame(animateFlow);
+      map.addLayer({
+        id: "points-circle", type: "circle", source: "points",
+        paint: {
+          "circle-radius": ["match", ["get", "kind"], "shelter", 8, "zone", 7, 4],
+          "circle-color": ["match", ["get", "kind"], "shelter", "#34d399", "zone", "#ff3b30", "#9aa3b2"],
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#0a0b0d",
+        },
+      });
+      map.addLayer({
+        id: "points-label", type: "symbol", source: "points",
+        layout: {
+          "text-field": ["get", "label"],
+          "text-size": 10.5,
+          "text-offset": [0, 1.35],
+          "text-anchor": "top",
+        },
+        paint: { "text-color": "#f2f4f7", "text-halo-color": "#0a0b0d", "text-halo-width": 1.4 },
+      });
+    }
+
+    function renderMapData() {
+      if (!state.mapReady || !state.scenario) return;
+      const map = state.map;
+      const nodeById = Object.fromEntries(state.scenario.nodes.map((n) => [n.id, n]));
+
+      // 路网底线
+      const roadFeatures = state.scenario.edges.map((e) => ({
+        type: "Feature",
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [nodeById[e.source].coord.lng, nodeById[e.source].coord.lat],
+            [nodeById[e.target].coord.lng, nodeById[e.target].coord.lat],
+          ],
+        },
+        properties: { id: e.id, name: e.name },
+      }));
+      map.getSource("base-roads").setData({ type: "FeatureCollection", features: roadFeatures });
+
+      // 社区与避难所点位
+      const pointFeatures = state.scenario.nodes
+        .filter((n) => n.kind !== "junction")
+        .map((n) => ({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [n.coord.lng, n.coord.lat] },
+          properties: { kind: n.kind, label: n.name.split(" (")[0] },
+        }));
+      map.getSource("points").setData({ type: "FeatureCollection", features: pointFeatures });
+
+      // 火线半径圆
+      let radiusKm = 1.0;
+      if (state.session) {
+        const tl = getActiveTimeline();
+        radiusKm = tl[state.timelineIdx]?.fire_radius_km || 1.0;
+      }
+      const fo = state.scenario.fire_origin;
+      map.getSource("fire-zone").setData({
+        type: "FeatureCollection",
+        features: [circlePolygon(fo.lng, fo.lat, radiusKm)],
+      });
+
+      if (!state.session) return;
+
+      const arb = state.session.arbitration;
+      const activePlan = state.selectedPlan === "plan_a" ? arb.plan_a : arb.plan_b;
+
+      // Ghost 虚线
+      const ghostFeats = arb.ghost_baseline.assignments.map((a) => ({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: a.path_coords.map((c) => [c.lng, c.lat]) },
+        properties: { zone_id: a.zone_id },
+      }));
+      map.getSource("ghost-routes").setData({ type: "FeatureCollection", features: ghostFeats });
+
+      // Active 实线
+      const activeFeats = activePlan.assignments.map((a) => ({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: a.path_coords.map((c) => [c.lng, c.lat]) },
+        properties: { zone_id: a.zone_id },
+      }));
+      map.getSource("active-routes").setData({ type: "FeatureCollection", features: activeFeats });
+
+      // 封锁路段高亮红线
+      const blockedIds = new Set(arb.event.blocked_edge_ids);
+      const blockedFeats = roadFeatures.filter((f) => blockedIds.has(f.properties.id));
+      map.getSource("blocked-road").setData({ type: "FeatureCollection", features: blockedFeats });
+    }
+
+    function getActiveTimeline() {
+      if (!state.session) return [];
+      return state.selectedPlan === "plan_a"
+        ? state.session.arbitration.timeline_plan_a
+        : state.session.arbitration.timeline_plan_b;
+    }
+
+    function renderShelterBars() {
+      const container = document.getElementById("shelter-bars");
+      if (!state.scenario) return;
+      let pctMap = null;
+      let tag = "BASELINE";
+      if (state.session) {
+        const activePlan = state.selectedPlan === "plan_a"
+          ? state.session.arbitration.plan_a
+          : state.session.arbitration.plan_b;
+        pctMap = activePlan.shelter_utilization_pct;
+        tag = state.selectedPlan.toUpperCase();
+      }
+      document.getElementById("shelter-mode-tag").textContent = tag;
+
+      container.innerHTML = state.scenario.shelters.map((s) => {
+        const pct = pctMap ? pctMap[s.id] : Number(((s.occupied_initial / s.capacity) * 100).toFixed(1));
+        const cls = pct > 100 ? "over" : pct > 85 ? "warn" : "";
+        const width = Math.min(100, pct);
+        return `
+          <div class="shelter-row">
+            <div class="sh-top"><span>${s.name}</span><strong>${pct.toFixed(1)}%</strong></div>
+            <div class="sh-bar"><div class="sh-fill ${cls}" style="width:${width}%"></div></div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function updateMetricsAndTimeline() {
+      if (!state.session) return;
+      const arb = state.session.arbitration;
+      const impact = state.selectedPlan === "plan_a" ? arb.impact_plan_a : arb.impact_plan_b;
+      const activePlan = state.selectedPlan === "plan_a" ? arb.plan_a : arb.plan_b;
+
+      const avoidedEl = document.getElementById("m-avoided");
+      avoidedEl.textContent = `${impact.exposure_avoided_residents >= 0 ? "+" : ""}${impact.exposure_avoided_residents} ${t("residentsUnit")}`;
+      avoidedEl.className = `v ${impact.exposure_avoided_residents > 0 ? "good" : "bad"}`;
+
+      const savedEl = document.getElementById("m-saved");
+      savedEl.textContent = `${impact.clearance_minutes_saved >= 0 ? "-" : "+"}${Math.abs(impact.clearance_minutes_saved).toFixed(1)} ${t("minUnit")}`;
+      savedEl.className = `v ${impact.clearance_minutes_saved > 0 ? "good" : "bad"}`;
+
+      const critEl = document.getElementById("m-crit");
+      critEl.textContent = `${activePlan.total_exposed_critical}`;
+      critEl.className = `v ${activePlan.total_exposed_critical === 0 ? "good" : "bad"}`;
+
+      const tl = getActiveTimeline();
+      const frame = tl[state.timelineIdx];
+      if (frame) {
+        const totalPop = 3512;
+        document.getElementById("tl-clock").textContent = `T+${String(frame.minute).padStart(2, "0")}m`;
+        document.getElementById("tl-ghost-stat").textContent = `${frame.ghost_exposed} ${t("residentsUnit")} (${frame.ghost_evacuated} ${t("safeUnit")})`;
+        document.getElementById("tl-active-stat").textContent = `${frame.active_exposed} ${t("residentsUnit")} (${frame.active_evacuated} ${t("safeUnit")})`;
+        document.getElementById("tl-ghost-bar").style.width = `${Math.min(100, (frame.ghost_evacuated / totalPop) * 100).toFixed(1)}%`;
+        document.getElementById("tl-active-bar").style.width = `${Math.min(100, (frame.active_evacuated / totalPop) * 100).toFixed(1)}%`;
+      }
+      renderShelterBars();
+      renderMapData();
+    }
+
+    async function refreshCitizenCard() {
+      const qrBtn = document.getElementById("btn-qr-toggle");
+      const qrOverlay = document.getElementById("qr-overlay");
+      let url = "";
+
+      if (state.issuedCards && state.issuedCards[state.activeZone]) {
+        const cardMeta = state.issuedCards[state.activeZone];
+        url = `/api/issued-card/${cardMeta.card_token}?lang=${state.lang}`;
+        qrBtn.disabled = false;
+        document.getElementById("qr-img").src = `/api/qr.svg?path=${encodeURIComponent(url)}`;
+      } else {
+        qrBtn.disabled = true;
+        qrBtn.classList.remove("active");
+        qrOverlay.classList.add("hidden");
+        const blocked = state.session
+          ? state.session.arbitration.event.blocked_edge_ids.join(",")
+          : document.getElementById("blocked-edge").value;
+        const speed = state.session
+          ? state.session.arbitration.event.fire_speed_factor
+          : Number(document.getElementById("fire-speed").value);
+        const previewPlan = state.selectedPlan || "plan_b";
+        url = `/api/preview-card/${state.activeZone}?plan=${previewPlan}&blocked=${encodeURIComponent(blocked)}&fire_speed=${speed}&lang=${state.lang}`;
+      }
+
+      const iframe = document.getElementById("citizen-iframe");
+      iframe.src = url;
+      document.getElementById("citizen-open-link").href = url;
+
+      try {
+        const res = await fetch(url);
+        const bytes = Number(res.headers.get("x-payload-bytes") || 0);
+        if (bytes > 0) {
+          document.getElementById("card-bytes-badge").textContent = `${(bytes / 1024).toFixed(1)} KB`;
+        }
+      } catch (_err) {
+        // 忽略偶发探测失败
+      }
+    }
+
+    function renderGisTrace(trace) {
+      if (!trace) return;
+      document.getElementById("gis-mode-tag").textContent =
+        trace.mode === "bigquery_live" ? `BQ LIVE · ${trace.latency_ms}ms` : "OSM SNAPSHOT";
+      document.getElementById("gis-sql-pre").textContent = trace.sql_preview;
+      const list = document.getElementById("gis-hits");
+      list.innerHTML = (trace.facilities || []).slice(0, 5).map((f) => `
+        <div class="gis-row">
+          <span>${f.name}</span>
+          <span class="gis-dist">${(f.distance_m / 1000).toFixed(2)} km</span>
+        </div>
+      `).join("");
+    }
+
+    function clearPendingSession(errText = "") {
+      state.session = null;
+      state.issuedCards = null;
+      state.selectedPlan = null;
+      document.getElementById("sec-arbitration").classList.add("hidden");
+      const errBanner = document.getElementById("arb-error-banner");
+      if (errText) {
+        errBanner.textContent = errText;
+        errBanner.classList.remove("hidden");
+      } else {
+        errBanner.classList.add("hidden");
+      }
+      updateApproveButtonText();
+      updateStatusPill();
+    }
+
+    function applySessionData(sessionData) {
+      state.session = sessionData;
+      state.issuedCards = null;
+      document.getElementById("arb-error-banner").classList.add("hidden");
+      if (state.session.gis_trace) renderGisTrace(state.session.gis_trace);
+      const arb = state.session.arbitration;
+      state.selectedPlan = arb.conflict.recommended_plan_id;
+
+      document.getElementById("sec-arbitration").classList.remove("hidden");
+      renderDebateText();
+
+      const paCard = document.getElementById("card-plan-a");
+      const pbCard = document.getElementById("card-plan-b");
+      paCard.classList.toggle("disabled", !arb.plan_a.feasible);
+      pbCard.classList.toggle("disabled", !arb.plan_b.feasible);
+
+      document.getElementById("badge-a-rec").classList.toggle("hidden", arb.conflict.recommended_plan_id !== "plan_a");
+      document.getElementById("badge-b-rec").classList.toggle("hidden", arb.conflict.recommended_plan_id !== "plan_b");
+
+      document.getElementById("pa-clear").textContent = arb.plan_a.feasible ? `${arb.plan_a.total_clearance_min}m` : t("infeasibleTag");
+      document.getElementById("pa-exp").textContent = `${arb.plan_a.total_exposed_residents}`;
+      document.getElementById("pa-crit").textContent = `${arb.plan_a.total_exposed_critical}`;
+      const paReason = document.getElementById("pa-reason");
+      paReason.textContent = arb.plan_a.infeasible_reason || "";
+      paReason.classList.toggle("hidden", arb.plan_a.feasible);
+
+      document.getElementById("pb-clear").textContent = arb.plan_b.feasible ? `${arb.plan_b.total_clearance_min}m` : t("infeasibleTag");
+      document.getElementById("pb-exp").textContent = `${arb.plan_b.total_exposed_residents}`;
+      document.getElementById("pb-crit").textContent = `${arb.plan_b.total_exposed_critical}`;
+      const pbReason = document.getElementById("pb-reason");
+      pbReason.textContent = arb.plan_b.infeasible_reason || "";
+      pbReason.classList.toggle("hidden", arb.plan_b.feasible);
+
+      if (!arb.has_feasible_plan) {
+        const errBanner = document.getElementById("arb-error-banner");
+        errBanner.textContent = t("noFeasibleMsg");
+        errBanner.classList.remove("hidden");
+      }
+
+      if (state.selectedPlan) {
+        selectPlanCard(state.selectedPlan);
+      } else {
+        paCard.classList.remove("selected");
+        pbCard.classList.remove("selected");
+        updateApproveButtonText();
+        updateMetricsAndTimeline();
+      }
+      state.timelineIdx = 5;
+      document.getElementById("tl-slider").value = "5";
+      updateStatusPill();
+      updateMetricsAndTimeline();
+      refreshCitizenCard();
+    }
+
+    async function runArbitration() {
+      const blockedEdge = document.getElementById("blocked-edge").value;
+      const fireSpeed = Number(document.getElementById("fire-speed").value);
+      clearPendingSession();
+
+      try {
+        const res = await fetch("/api/arbitrate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            blocked_edge_ids: [blockedEdge],
+            cause: `Field incident blocking ${blockedEdge}`,
+            severity: "full",
+            fire_speed_factor: fireSpeed,
+          }),
+        });
+        if (!res.ok) {
+          const msg = await res.text();
+          clearPendingSession(`Arbitration failed (HTTP ${res.status}): ${msg.slice(0, 120)}`);
+          return;
+        }
+        applySessionData(await res.json());
+      } catch (err) {
+        clearPendingSession(`Arbitration request error: ${err.message}`);
+      }
+    }
+
+    async function handlePhotoUpload(e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const form = new FormData();
+      form.append("file", file);
+      form.append("hint_edge_id", document.getElementById("blocked-edge").value);
+      try {
+        const res = await fetch("/api/analyze-photo", { method: "POST", body: form });
+        if (!res.ok) {
+          const msg = await res.text();
+          document.getElementById("arb-error-banner").textContent = `Photo analysis failed (HTTP ${res.status}): ${msg.slice(0, 120)}`;
+          document.getElementById("arb-error-banner").classList.remove("hidden");
+          return;
+        }
+        const data = await res.json();
+        state.lastVision = data.vision;
+        renderVisionBanner(data.vision);
+        if (data.triggered_arbitration && data.session) {
+          document.getElementById("blocked-edge").value = data.vision.suggested_edge_id;
+          applySessionData(data.session);
+        }
+      } catch (err) {
+        document.getElementById("arb-error-banner").textContent = `Photo upload error: ${err.message}`;
+        document.getElementById("arb-error-banner").classList.remove("hidden");
+      } finally {
+        e.target.value = "";
+      }
+    }
+
+    function selectPlanCard(planId) {
+      if (state.session) {
+        const target = planId === "plan_a" ? state.session.arbitration.plan_a : state.session.arbitration.plan_b;
+        if (!target.feasible) return;
+      }
+      state.selectedPlan = planId;
+      document.getElementById("card-plan-a").classList.toggle("selected", planId === "plan_a");
+      document.getElementById("card-plan-b").classList.toggle("selected", planId === "plan_b");
+      updateApproveButtonText();
+      updateMetricsAndTimeline();
+      refreshCitizenCard();
+    }
+
+    async function approveSelectedPlan() {
+      if (!state.session || !state.selectedPlan) return;
+      const res = await fetch("/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: state.session.session_id,
+          approval_token: state.session.approval_token,
+          selected_plan_id: state.selectedPlan,
+          lang: state.lang,
+        }),
+      });
+      if (!res.ok) {
+        const msg = await res.text();
+        document.getElementById("arb-error-banner").textContent = `Approval rejected (HTTP ${res.status}): ${msg.slice(0, 120)}`;
+        document.getElementById("arb-error-banner").classList.remove("hidden");
+        return;
+      }
+      const data = await res.json();
+      state.session.status = data.status;
+      state.session.approved_plan_id = data.approved_plan_id;
+      state.issuedCards = Object.fromEntries(data.citizen_cards.map((c) => [c.zone_id, c]));
+      updateStatusPill();
+      refreshCitizenCard();
+    }
+
+    async function boot() {
+      initMap();
+      const res = await fetch("/api/scenario");
+      state.scenario = await res.json();
+      renderShelterBars();
+      renderMapData();
+      refreshCitizenCard();
+      fetch("/api/gis/nearby").then((r) => r.json()).then(renderGisTrace).catch(() => {});
+
+      document.getElementById("lang-toggle").addEventListener("click", () => {
+        state.lang = state.lang === "en" ? "zh" : "en";
+        applyLanguage();
+      });
+      document.getElementById("fire-speed").addEventListener("input", (e) => {
+        document.getElementById("fire-speed-val").textContent = `${Number(e.target.value).toFixed(2)}x`;
+      });
+      document.getElementById("btn-inject").addEventListener("click", runArbitration);
+      document.getElementById("photo-input").addEventListener("change", handlePhotoUpload);
+      document.getElementById("card-plan-a").addEventListener("click", () => selectPlanCard("plan_a"));
+      document.getElementById("card-plan-b").addEventListener("click", () => selectPlanCard("plan_b"));
+      document.getElementById("btn-approve").addEventListener("click", approveSelectedPlan);
+      document.getElementById("btn-qr-toggle").addEventListener("click", () => {
+        const overlay = document.getElementById("qr-overlay");
+        const btn = document.getElementById("btn-qr-toggle");
+        const isHidden = overlay.classList.toggle("hidden");
+        btn.classList.toggle("active", !isHidden);
+      });
+
+      document.querySelectorAll(".zone-tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".zone-tab").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.activeZone = btn.getAttribute("data-zone");
+          refreshCitizenCard();
+        });
+      });
+
+      document.getElementById("tl-slider").addEventListener("input", (e) => {
+        state.timelineIdx = Number(e.target.value);
+        updateMetricsAndTimeline();
+      });
+
+      document.getElementById("btn-play").addEventListener("click", () => {
+        const btn = document.getElementById("btn-play");
+        if (state.playTimer) {
+          clearInterval(state.playTimer);
+          state.playTimer = null;
+          btn.textContent = "▶ PLAY";
+          return;
+        }
+        if (!state.session) runArbitration();
+        btn.textContent = "❚❚ PAUSE";
+        state.playTimer = setInterval(() => {
+          state.timelineIdx = (state.timelineIdx + 1) % 13;
+          document.getElementById("tl-slider").value = String(state.timelineIdx);
+          updateMetricsAndTimeline();
+        }, 650);
+      });
+    }
+
+    boot();
+  </script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+1
+00:00:00,300 --> 00:00:04,800
+EVAC-GRID: a multi-agent wildfire evacuation command deck.
+
+2
+00:00:04,900 --> 00:00:09,700
+When sudden roadblocks strike, commanders must balance scarce capacity fast.
+
+3
+00:00:10,300 --> 00:00:16,500
+Uploading a public-domain fallen-tree photo (Newton Drury Pkwy) to simulated CA-192.
+
+4
+00:00:16,600 --> 00:00:22,800
+Live Vertex AI, ADK, and BigQuery GIS run on Cloud Run (wait time trimmed).
+
+5
+00:00:22,900 --> 00:00:31,200
+Gemini 4 Neon detects a full two-lane blockage at 98% confidence.
+
+6
+00:00:31,300 --> 00:00:39,500
+BigQuery GIS runs live in 727ms while Google ADK reroutes corridors in parallel.
+
+7
+00:00:40,300 --> 00:00:45,200
+Adversarial agents surface the exact trade-off: Plan A vs Plan B.
+
+8
+00:00:45,300 --> 00:00:51,000
+Plan A: 113 min, 1,467 exposed. Plan B: 48.3 min, 0 exposed, 0 critical exposed.
+
+9
+00:00:51,100 --> 00:00:56,500
+Plan B saves 23.2 min and avoids 265 exposures vs unadjusted baseline.
+
+10
+00:00:56,600 --> 00:01:01,700
+Human approval flips to COMMAND APPROVED and unlocks signed official QR cards.
+
+11
+00:01:02,300 --> 00:01:08,500
+Verified iPhone scan result (Ref: evac-7f11ad85) paired with its issued QR code.
+
+12
+00:01:08,600 --> 00:01:14,800
+Opens a 3.0 KB tile-free simulation card in Safari with ISSUED & simulation notices.
+
+13
+00:01:14,900 --> 00:01:20,200
+Displays exact shelter waypoints and GPS — standalone after download.
+
+14
+00:01:20,300 --> 00:01:24,700
+Stateless signed tokens + atomic GCS approvals stay consistent across instances.
+
+15
+00:01:25,300 --> 00:01:32,200
+120-minute counterfactual timeline: 0 exposed (Plan B) vs 265 exposed (Ghost).
+
+16
+00:01:32,300 --> 00:01:39,600
+Powered by Vertex AI, Google ADK, BigQuery GIS & Cloud Run · Live public demo.

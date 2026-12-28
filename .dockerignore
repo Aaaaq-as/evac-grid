@@ -1,0 +1,10 @@
+# 严防本地密钥、虚拟环境与缓存进入容器镜像
+.git
+.env
+.env.*
+backend/.venv
+backend/.pytest_cache
+**/__pycache__
+*.pyc
+.DS_Store
+docs/
